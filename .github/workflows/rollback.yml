@@ -1,0 +1,16 @@
+name: rollback
+on:
+  workflow_dispatch:
+    inputs:
+      tag: {description: "Image tag to redeploy", required: true}
+permissions:
+  contents: read
+concurrency: deploy
+jobs:
+  rollback:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - run: ops/deploy.sh "$TAG"
+        env:
+          TAG: ${{ inputs.tag }}

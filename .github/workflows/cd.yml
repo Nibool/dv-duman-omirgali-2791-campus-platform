@@ -1,0 +1,30 @@
+# Runs on the self-hosted runner (the k3s VM): AWS access comes from LabInstanceProfile.
+# Never add pull_request here: this repo is public.
+name: cd
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: self-hosted
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'prod' || 'staging' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push
+        run: |
+          source ops/lib.sh
+          TAG=$([[ "$GITHUB_REF_TYPE" == tag ]] && echo "$GITHUB_REF_NAME" || echo "${GITHUB_SHA::7}")
+          REG="$(account).dkr.ecr.$REGION.amazonaws.com"
+          aws ecr get-login-password | docker login -u AWS --password-stdin "$REG"
+          docker build -t "$REG/$P-app:$TAG" .
+          docker push "$REG/$P-app:$TAG"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Deploy
+        run: ops/deploy.sh "$TAG"
+      - name: Update ops scripts used by cron
+        run: git -C /opt/campus fetch -q origin main && git -C /opt/campus reset -q --hard origin/main
