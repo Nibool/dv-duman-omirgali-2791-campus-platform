@@ -35,7 +35,7 @@ Actions, `rollback`, Run workflow, enter a previous image tag.
 
 ## Links
 - Dashboard: `http://HOST/grafana`
-- Demo video: TODO
+- Demo video: https://youtu.be/q60o1P7dgkM
 - Decisions: [docs/adr](docs/adr)
 
 ## Cost
