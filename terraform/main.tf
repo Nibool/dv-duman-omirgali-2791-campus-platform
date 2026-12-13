@@ -129,15 +129,28 @@ resource "aws_ecr_repository" "app" {
   image_scanning_configuration { scan_on_push = true }
 }
 
-resource "aws_s3_bucket" "b" {
-  for_each      = toset(["backups", "files"])
-  bucket        = "${var.prefix}-${each.key}-${data.aws_caller_identity.me.account_id}"
-  force_destroy = true
+# Learner Lab denies s3:GetBucketObjectLockConfiguration, which aws_s3_bucket always reads,
+# so the buckets are created with the AWS CLI and their settings stay in Terraform.
+locals {
+  buckets = { for n in ["backups", "files"] : n => "${var.prefix}-${n}-${data.aws_caller_identity.me.account_id}" }
+}
+
+resource "terraform_data" "bucket" {
+  for_each = local.buckets
+  input    = each.value
+
+  provisioner "local-exec" {
+    command = "aws s3api head-bucket --bucket ${self.input} 2>/dev/null || aws s3api create-bucket --bucket ${self.input} --region us-east-1"
+  }
+  provisioner "local-exec" {
+    when    = destroy
+    command = "aws s3 rb s3://${self.input} --force"
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "b" {
-  for_each                = aws_s3_bucket.b
-  bucket                  = each.value.id
+  for_each                = terraform_data.bucket
+  bucket                  = each.value.output
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -145,7 +158,7 @@ resource "aws_s3_bucket_public_access_block" "b" {
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "backups" {
-  bucket = aws_s3_bucket.b["backups"].id
+  bucket = terraform_data.bucket["backups"].output
   rule {
     id     = "expire-backups"
     status = "Enabled"

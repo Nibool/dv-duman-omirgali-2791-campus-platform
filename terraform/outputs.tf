@@ -12,7 +12,7 @@ output "ecr_url" {
 }
 output "buckets" {
   description = "Backup and file buckets"
-  value       = [for b in aws_s3_bucket.b : b.bucket]
+  value       = values(local.buckets)
 }
 output "vpc" {
   description = "VPC and subnets"
