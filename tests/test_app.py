@@ -34,26 +34,26 @@ def test_home_and_info_show_owner(client):
 
 
 def test_items_crud(client):
-    r = client.post("/api/items", json={"title": "Lab 1", "description": "docker"})
+    r = client.post("/api/teams", json={"title": "Lab 1", "description": "docker"})
     assert r.status_code == 201
     item_id = r.json()["id"]
-    assert client.get(f"/api/items/{item_id}").json()["title"] == "Lab 1"
-    r = client.put(f"/api/items/{item_id}", json={"title": "Lab 1 v2"})
+    assert client.get(f"/api/teams/{item_id}").json()["title"] == "Lab 1"
+    r = client.put(f"/api/teams/{item_id}", json={"title": "Lab 1 v2"})
     assert r.json()["title"] == "Lab 1 v2"
-    assert len(client.get("/api/items").json()) == 1
-    assert client.delete(f"/api/items/{item_id}").status_code == 204
-    assert client.get(f"/api/items/{item_id}").status_code == 404
+    assert len(client.get("/api/teams").json()) == 1
+    assert client.delete(f"/api/teams/{item_id}").status_code == 204
+    assert client.get(f"/api/teams/{item_id}").status_code == 404
 
 
 def test_attachment_roundtrip(client):
-    item_id = client.post("/api/items", json={"title": "with file"}).json()["id"]
-    r = client.post(f"/api/items/{item_id}/attachment", files={"file": ("a.txt", b"hello", "text/plain")})
+    item_id = client.post("/api/teams", json={"title": "with file"}).json()["id"]
+    r = client.post(f"/api/teams/{item_id}/attachment", files={"file": ("a.txt", b"hello", "text/plain")})
     assert r.json()["attachment_name"] == "a.txt"
-    assert client.get(f"/api/items/{item_id}/attachment").content == b"hello"
+    assert client.get(f"/api/teams/{item_id}/attachment").content == b"hello"
 
 
 def test_metrics(client):
-    client.post("/api/items", json={"title": "m"})
+    client.post("/api/teams", json={"title": "m"})
     body = client.get("/metrics").text
     assert "http_requests_total" in body
     assert "items_total 1.0" in body

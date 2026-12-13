@@ -28,6 +28,7 @@ HOSTNAME = socket.gethostname()
 class ItemIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=5000)
+    members: int = Field(default=1, ge=1, le=10)
 
 
 class ItemOut(ItemIn):
@@ -45,6 +46,7 @@ def to_out(item: Item) -> ItemOut:
         id=item.id,
         title=item.title,
         description=item.description,
+        members=item.members,
         created_at=item.created_at.isoformat(),
         attachment_name=item.attachment_name,
     )
@@ -109,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"<h1>{html.escape(settings.app_name)}</h1>"
             f"<p>Owner: <b>{html.escape(settings.app_owner)}</b></p>"
             f"<p>Version {html.escape(settings.app_version)} · served by {html.escape(HOSTNAME)}</p>"
+            "<p>Hackathon teams API: <a href='/api/teams'>/api/teams</a></p>"
         )
 
     @app.get("/info")
@@ -142,16 +145,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             items_total.set(db.count_items())
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
-    @app.get("/api/items", response_model=list[ItemOut])
+    @app.get("/api/teams", response_model=list[ItemOut])
     def list_items(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
         with db.session() as s:
             rows = s.scalars(select(Item).order_by(Item.id).limit(limit).offset(offset)).all()
             return [to_out(i) for i in rows]
 
-    @app.post("/api/items", response_model=ItemOut, status_code=201)
+    @app.post("/api/teams", response_model=ItemOut, status_code=201)
     def create_item(body: ItemIn):
         with db.session() as s:
-            item = Item(title=body.title, description=body.description)
+            item = Item(title=body.title, description=body.description, members=body.members)
             s.add(item)
             s.commit()
             app.state.analytics.record("create", item.id)
@@ -160,24 +163,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def get_or_404(s, item_id: int) -> Item:
         item = s.get(Item, item_id)
         if not item:
-            raise HTTPException(404, "item not found")
+            raise HTTPException(404, "team not found")
         return item
 
-    @app.get("/api/items/{item_id}", response_model=ItemOut)
+    @app.get("/api/teams/{item_id}", response_model=ItemOut)
     def get_item(item_id: int):
         with db.session() as s:
             return to_out(get_or_404(s, item_id))
 
-    @app.put("/api/items/{item_id}", response_model=ItemOut)
+    @app.put("/api/teams/{item_id}", response_model=ItemOut)
     def update_item(item_id: int, body: ItemIn):
         with db.session() as s:
             item = get_or_404(s, item_id)
             item.title, item.description = body.title, body.description
+            item.members = body.members
             s.commit()
             app.state.analytics.record("update", item.id)
             return to_out(item)
 
-    @app.delete("/api/items/{item_id}", status_code=204)
+    @app.delete("/api/teams/{item_id}", status_code=204)
     def delete_item(item_id: int):
         with db.session() as s:
             s.delete(get_or_404(s, item_id))
@@ -185,7 +189,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("delete", item_id)
         return Response(status_code=204)
 
-    @app.post("/api/items/{item_id}/attachment", response_model=ItemOut)
+    @app.post("/api/teams/{item_id}/attachment", response_model=ItemOut)
     async def upload(item_id: int, file: UploadFile):
         data = await file.read()
         if len(data) > 10 * 1024 * 1024:
@@ -200,7 +204,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("attach", item.id)
             return to_out(item)
 
-    @app.get("/api/items/{item_id}/attachment")
+    @app.get("/api/teams/{item_id}/attachment")
     def download(item_id: int):
         with db.session() as s:
             item = get_or_404(s, item_id)

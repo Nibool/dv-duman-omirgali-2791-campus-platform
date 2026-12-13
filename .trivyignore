@@ -1,0 +1,14 @@
+# Accepted exceptions, each with a reason
+# Variable name only (PASSWORD_MIN_LENGTH) or a $VAR reference, no secret value in the ConfigMap
+KSV-0109
+# Third-party images (MySQL, Loki, Grafana, exporters) need writable filesystems and their own users; the app container is hardened
+KSV-0014
+KSV-0118
+# node-exporter must read the host filesystem (mounted read-only)
+KSV-0121
+# Image tags are SHA/semver; mutability kept so a pipeline re-run can push the same tag
+AWS-0031
+# The node needs outbound access to packages, registries and AWS APIs; there is no NAT/proxy
+AWS-0104
+# S3 default SSE is enough; Learner Lab budget, no customer managed KMS keys
+AWS-0132
