@@ -34,8 +34,8 @@ Actions, `rollback`, Run workflow, enter a previous image tag.
 - `ss -tlnp`, `journalctl -u k3s -n 50`
 
 ## Links
-- Dashboard: `http://HOST/grafana`
-- Demo video: TODO
+- Dashboard: `http://184.197.75.241/grafana`
+- Demo video: https://youtu.be/q60o1P7dgkM?si=1CiyuE3aVFhIah9f
 - Decisions: [docs/adr](docs/adr)
 
 ## Cost
