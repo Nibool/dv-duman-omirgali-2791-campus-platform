@@ -34,9 +34,9 @@ Actions, `rollback`, Run workflow, enter a previous image tag.
 - `ss -tlnp`, `journalctl -u k3s -n 50`
 
 ## Links
-- Dashboard: `http://HOST/grafana`
-- Demo video: TODO
+- Dashboard: `http://184.197.75.241/grafana`
+- Demo video: https://youtu.be/q60o1P7dgkM?si=WTsBQXjtqN6sBQGt
 - Decisions: [docs/adr](docs/adr)
 
 ## Cost
-TODO: AWS Pricing Calculator link and teardown proof.
+TODO: https://calculator.aws/#/estimate?id=9918e52dac2eed4fccf1a45093e187306ada9243
