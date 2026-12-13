@@ -1,0 +1,193 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: dv-duman-omirgali-2791-monitor, namespace: dv-duman-omirgali-2791}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: dv-duman-omirgali-2791-monitor}
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes, services, namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, replicasets, daemonsets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: dv-duman-omirgali-2791-monitor}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: dv-duman-omirgali-2791-monitor}
+subjects: [{kind: ServiceAccount, name: dv-duman-omirgali-2791-monitor, namespace: dv-duman-omirgali-2791}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: dv-duman-omirgali-2791-prometheus, namespace: dv-duman-omirgali-2791}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 15s, evaluation_interval: 15s}
+    rule_files: [/etc/prometheus/alerts.yml]
+    scrape_configs:
+      - job_name: app
+        kubernetes_sd_configs: [{role: pod, namespaces: {names: [dv-duman-omirgali-2791]}}]
+        relabel_configs:
+          - {source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape], regex: "true", action: keep}
+          - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
+      - job_name: node
+        static_configs: [{targets: ["dv-duman-omirgali-2791-node-exporter:9100"]}]
+      - job_name: mysql
+        static_configs: [{targets: ["dv-duman-omirgali-2791-mysqld-exporter:9104"]}]
+      - job_name: kube-state
+        static_configs: [{targets: ["dv-duman-omirgali-2791-kube-state:8080"]}]
+  alerts.yml: |
+    groups:
+      - name: dv-duman-omirgali-2791
+        rules:
+          - alert: HighErrorRate
+            expr: sum(rate(http_requests_total{status=~"5.."}[2m])) / sum(rate(http_requests_total[2m])) > 0.02
+            for: 1m
+            annotations: {summary: "5xx error rate above 2%"}
+          - alert: HighLatencyP95
+            expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+            for: 1m
+            annotations: {summary: "p95 latency above 500 ms"}
+          - alert: DatabaseDown
+            expr: mysql_up == 0 or absent(mysql_up)
+            for: 1m
+            annotations: {summary: "MySQL is down"}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dv-duman-omirgali-2791-prometheus, namespace: dv-duman-omirgali-2791}
+spec:
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-prometheus}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-prometheus}}
+    spec:
+      serviceAccountName: dv-duman-omirgali-2791-monitor
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
+          volumeMounts: [{name: cfg, mountPath: /etc/prometheus}]
+      volumes: [{name: cfg, configMap: {name: dv-duman-omirgali-2791-prometheus}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-prometheus, namespace: dv-duman-omirgali-2791}
+spec: {selector: {app: dv-duman-omirgali-2791-prometheus}, ports: [{port: 9090}]}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: dv-duman-omirgali-2791-node-exporter, namespace: dv-duman-omirgali-2791}
+spec:
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-node-exporter}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-node-exporter}}
+    spec:
+      containers:
+        - name: node-exporter
+          image: prom/node-exporter:v1.9.1
+          args: [--path.rootfs=/host]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+          volumeMounts: [{name: root, mountPath: /host, readOnly: true}]
+      volumes: [{name: root, hostPath: {path: /}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-node-exporter, namespace: dv-duman-omirgali-2791}
+spec: {selector: {app: dv-duman-omirgali-2791-node-exporter}, ports: [{port: 9100}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dv-duman-omirgali-2791-mysqld-exporter, namespace: dv-duman-omirgali-2791}
+spec:
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-mysqld-exporter}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-mysqld-exporter}}
+    spec:
+      containers:
+        - name: exporter
+          image: prom/mysqld-exporter:v0.17.2
+          args: ["--mysqld.address=dv-duman-omirgali-2791-mysql:3306", "--mysqld.username=exporter"]
+          env:
+            - name: MYSQLD_EXPORTER_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-duman-omirgali-2791-secrets, key: exporter_password}}
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-mysqld-exporter, namespace: dv-duman-omirgali-2791}
+spec: {selector: {app: dv-duman-omirgali-2791-mysqld-exporter}, ports: [{port: 9104}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dv-duman-omirgali-2791-kube-state, namespace: dv-duman-omirgali-2791}
+spec:
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-kube-state}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-kube-state}}
+    spec:
+      serviceAccountName: dv-duman-omirgali-2791-monitor
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.15.0
+          args: ["--resources=pods,deployments,statefulsets"]
+          resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-kube-state, namespace: dv-duman-omirgali-2791}
+spec: {selector: {app: dv-duman-omirgali-2791-kube-state}, ports: [{port: 8080}]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: dv-duman-omirgali-2791-grafana, namespace: dv-duman-omirgali-2791}
+data:
+  datasources.yml: |
+    apiVersion: 1
+    datasources:
+      - {name: Prometheus, type: prometheus, uid: prometheus, url: "http://dv-duman-omirgali-2791-prometheus:9090", isDefault: true}
+      - {name: Loki, type: loki, uid: loki, url: "http://dv-duman-omirgali-2791-loki:3100"}
+      - name: MySQL (app_ro)
+        type: mysql
+        uid: mysql
+        url: dv-duman-omirgali-2791-mysql:3306
+        user: app_ro
+        jsonData: {database: campus}
+        secureJsonData: {password: $APP_RO_PASSWORD}
+  dashboards.yml: |
+    apiVersion: 1
+    providers:
+      - {name: campus, type: file, options: {path: /var/lib/grafana/dashboards}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dv-duman-omirgali-2791-grafana, namespace: dv-duman-omirgali-2791}
+spec:
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-grafana}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-grafana}}
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.1.1
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-duman-omirgali-2791-secrets, key: grafana_password}}
+            - name: APP_RO_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-duman-omirgali-2791-secrets, key: app_ro_password}}
+            - {name: GF_SERVER_ROOT_URL, value: "%(protocol)s://%(domain)s/grafana/"}
+            - {name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true"}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: cfg, mountPath: /etc/grafana/provisioning/datasources/datasources.yml, subPath: datasources.yml}
+            - {name: cfg, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml, subPath: dashboards.yml}
+            - {name: dashboards, mountPath: /var/lib/grafana/dashboards}
+      volumes:
+        - {name: cfg, configMap: {name: dv-duman-omirgali-2791-grafana}}
+        - {name: dashboards, configMap: {name: dv-duman-omirgali-2791-dashboards, optional: true}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-grafana, namespace: dv-duman-omirgali-2791}
+spec: {selector: {app: dv-duman-omirgali-2791-grafana}, ports: [{port: 3000}]}
