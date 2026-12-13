@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-mysql, namespace: dv-duman-omirgali-2791}
+spec:
+  clusterIP: None   # reachable only inside the cluster
+  selector: {app: dv-duman-omirgali-2791-mysql}
+  ports: [{port: 3306}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: dv-duman-omirgali-2791-mysql, namespace: dv-duman-omirgali-2791}
+spec:
+  serviceName: dv-duman-omirgali-2791-mysql
+  replicas: 1
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-mysql}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-mysql}}
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.4.6
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: dv-duman-omirgali-2791-secrets, key: mysql_root_password}}
+            - {name: MYSQL_DATABASE, value: campus}
+          ports: [{containerPort: 3306}]
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            exec: {command: [sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqladmin ping -h 127.0.0.1 -uroot']}
+            initialDelaySeconds: 20
+            periodSeconds: 5
+          volumeMounts: [{name: data, mountPath: /var/lib/mysql}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}
