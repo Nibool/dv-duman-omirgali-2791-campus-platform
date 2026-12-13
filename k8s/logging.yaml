@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: dv-duman-omirgali-2791-loki, namespace: dv-duman-omirgali-2791}
+data:
+  config.yaml: |
+    auth_enabled: false
+    server: {http_listen_port: 3100}
+    common:
+      path_prefix: /loki
+      replication_factor: 1
+      ring: {kvstore: {store: inmemory}}
+      storage: {filesystem: {chunks_directory: /loki/chunks, rules_directory: /loki/rules}}
+    schema_config:
+      configs:
+        - {from: 2024-01-01, store: tsdb, object_store: filesystem, schema: v13, index: {prefix: index_, period: 24h}}
+    limits_config: {retention_period: 168h}   # 7 days
+    compactor:
+      working_directory: /loki/compactor
+      retention_enabled: true
+      delete_request_store: filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: dv-duman-omirgali-2791-loki, namespace: dv-duman-omirgali-2791}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 3Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dv-duman-omirgali-2791-loki, namespace: dv-duman-omirgali-2791}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-loki}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-loki}}
+    spec:
+      securityContext: {fsGroup: 10001}
+      containers:
+        - name: loki
+          image: grafana/loki:3.5.3
+          args: [-config.file=/etc/loki/config.yaml]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: cfg, mountPath: /etc/loki}
+            - {name: data, mountPath: /loki}
+      volumes:
+        - {name: cfg, configMap: {name: dv-duman-omirgali-2791-loki}}
+        - {name: data, persistentVolumeClaim: {claimName: dv-duman-omirgali-2791-loki}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: dv-duman-omirgali-2791-loki, namespace: dv-duman-omirgali-2791}
+spec: {selector: {app: dv-duman-omirgali-2791-loki}, ports: [{port: 3100}]}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: dv-duman-omirgali-2791-alloy, namespace: dv-duman-omirgali-2791}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: dv-duman-omirgali-2791-alloy}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, namespaces]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: dv-duman-omirgali-2791-alloy}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: dv-duman-omirgali-2791-alloy}
+subjects: [{kind: ServiceAccount, name: dv-duman-omirgali-2791-alloy, namespace: dv-duman-omirgali-2791}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: dv-duman-omirgali-2791-alloy, namespace: dv-duman-omirgali-2791}
+data:
+  config.alloy: |
+    discovery.kubernetes "pods" {
+      role = "pod"
+    }
+    discovery.relabel "pods" {
+      targets = discovery.kubernetes.pods.targets
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        target_label  = "app"
+      }
+    }
+    loki.source.kubernetes "pods" {
+      targets    = discovery.relabel.pods.output
+      forward_to = [loki.write.default.receiver]
+    }
+    loki.write "default" {
+      endpoint {
+        url = "http://dv-duman-omirgali-2791-loki:3100/loki/api/v1/push"
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: dv-duman-omirgali-2791-alloy, namespace: dv-duman-omirgali-2791}
+spec:
+  selector: {matchLabels: {app: dv-duman-omirgali-2791-alloy}}
+  template:
+    metadata: {labels: {app: dv-duman-omirgali-2791-alloy}}
+    spec:
+      serviceAccountName: dv-duman-omirgali-2791-alloy
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.10.1
+          args: [run, /etc/alloy/config.alloy, --storage.path=/tmp/alloy]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
+          volumeMounts: [{name: cfg, mountPath: /etc/alloy}]
+      volumes: [{name: cfg, configMap: {name: dv-duman-omirgali-2791-alloy}}]
